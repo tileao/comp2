@@ -6,6 +6,7 @@ require(path.join(__dirname, '../../combustivel/cruise-data.js'));
 require(path.join(__dirname, '../../rota/nav-data.js'));
 const F = require(path.join(__dirname, '../../combustivel/engine.js'));
 const R = require(path.join(__dirname, '../../rota/route.js'));
+const P = require(path.join(__dirname, '../../rota/fpl.js'));
 const E = F.create(window.AW139_CRUISE);
 const nav = R.createNav(window.AW139_NAV);
 
@@ -100,6 +101,40 @@ near('resposta: de 090°', pd.dir, 90, 0.01);
 let threw = false;
 try { R.parseWind(mock, 3); } catch (e) { threw = true; }
 ok('resposta com número errado de pontos', threw);
+
+// 7. FPL
+function eq(name, got, want) { ok(name, got === want, `obtido ${got}, esperado ${want}`); }
+const rf = (t) => P.routeField(R.parseRoute(nav, t).pts);
+eq('coordenada UM', P.coord(nav.lookup('9PMO')), '2501S04240W'); // 25°01,38'S 042°40,07'W
+eq('coordenada: 59,6 min vira grau inteiro', P.coord({ lat: -(24 + 59.6 / 60), lon: -(41 + 59.7 / 60) }), '2500S04200W');
+eq('rota com aerovia: só entrada e saída', rf('SBJR DIBIL KZ204 BS072 9PMO'), 'DCT DIBIL KZ204 BS072 DCT');
+eq('rota direta', rf('SBJR 9PMO'), 'DCT');
+eq('coordenadas seguidas sem DCT', rf('SBJR 2330S04300W 2400S04250W 9PMO'), 'DCT 2330S04300W 2400S04250W DCT');
+eq('coordenada com décimos', rf('SBJR 2501.6S04240.1W 9PMO'), 'DCT 2502S04240W DCT');
+eq('UM e base no meio da rota viram coordenada', rf('SBJR 9PJN SBCB 9PMO'), 'DCT 2508S04257W 2255S04204W DCT');
+const idaPts = R.parseRoute(nav, 'SBJR DIBIL KZ204 BS072 9PMO').pts;
+const ac = { ident: 'pr-abc', reg: 'PRABC', rules: 'I', type: 'N', equip: 'sdfg/s', pbn: '', umMode: 'zzzz', opr: 'Táxi Aéreo (teste)', rmk: '', item19: 's/m c/Fulano-1' };
+const base7 = { ac, pts: idaPts, lv: { label: 'FL045', pa: 4500, alt: null }, tas: 147.6, eobt: Date.UTC(2026, 11, 31, 23, 50), eetH: 61.2 / 60, altn: nav.lookup('SBCB'), endH: 3.5, pob: 12 };
+let fp = P.build(base7);
+eq('nada faltando', fp.missing.join(), '');
+eq('mensagem da ida', fp.text, '(FPL-PRABC-IN\n-A139/L-SDFG/S\n-SBJR2350\n-N0148F045 DCT DIBIL KZ204 BS072 DCT\n-ZZZZ0102 SBCB\n-DEST/P68 2501S04240W DOF/261231 OPR/TAXI AEREO TESTE)');
+eq('item 19', fp.supplementary, 'E/0330 P/012 S/M C/FULANO 1');
+fp = P.build({ ...base7, ac: { ...ac, umMode: 'code' }, pts: idaPts.slice().reverse().map((q) => ({ ...q, via: undefined })), lv: { label: '3000 ft', pa: 3000, alt: 3000 }, altn: null });
+ok('UM pelo código e altitude em A030', /\n-9PMO2350\n-N0148A030 DCT .*\n-SBJR0102\n-DOF/.test(fp.text), fp.text);
+fp = P.build({ ...base7, ac: { ident: '' }, eobt: null, pob: null, endH: -1 });
+ok('dados faltando: não sai mensagem', fp.text === null && fp.missing.length === 7, fp.missing);
+fp = P.build({ ...base7, endH: 0.9 });
+ok('autonomia menor que o EET: não sai mensagem', fp.text === null && /autonomia/.test(fp.missing.join()), fp.missing);
+fp = P.build({ ...base7, ac: { ...ac, equip: 'SDFGR/S' } });
+ok('R no item 10 pede PBN/', fp.text === null && /PBN/.test(fp.missing.join()), fp.missing);
+
+// 8. Combustível mínimo (kg)
+let m = R.fuelPlan({ taxiKg: 20, idaKg: 400, deckKg: 40, voltaKg: 380, contPct: 10, altKg: 90, altIdaKg: null, reserveKg: 200, onBoardKg: 1200 });
+near('mínimo ida e volta', m.need, 20 + 400 + 40 + 380 + 78 + 90 + 200, 1e-9);
+near('falta', m.left, -8, 1e-9);
+m = R.fuelPlan({ taxiKg: 20, idaKg: 400, deckKg: 0, voltaKg: 380, contPct: null, altKg: null, altIdaKg: 600, reserveKg: 200, onBoardKg: 1300 });
+near('alternativa da ida manda no mínimo', m.need, 20 + 400 + 600 + 200, 1e-9);
+ok('Campos avisa', R.touchesCampos([nav.lookup('9PAY')]) && !R.touchesCampos(idaPts));
 
 console.log(`\n${passes} ok, ${fails} falhas`);
 process.exit(fails ? 1 : 0);
