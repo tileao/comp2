@@ -4,9 +4,11 @@ const path = require('path');
 global.window = {};
 require(path.join(__dirname, '../../combustivel/cruise-data.js'));
 require(path.join(__dirname, '../../rota/nav-data.js'));
+require(path.join(__dirname, '../../rota/nav-campos.js'));
 const F = require(path.join(__dirname, '../../combustivel/engine.js'));
 const R = require(path.join(__dirname, '../../rota/route.js'));
 const P = require(path.join(__dirname, '../../rota/fpl.js'));
+const H = require(path.join(__dirname, '../../rota/h004.js'));
 const E = F.create(window.AW139_CRUISE);
 const nav = R.createNav(window.AW139_NAV);
 
@@ -135,6 +137,33 @@ near('falta', m.left, -8, 1e-9);
 m = R.fuelPlan({ taxiKg: 20, idaKg: 400, deckKg: 0, voltaKg: 380, contPct: null, altKg: null, altIdaKg: 600, reserveKg: 200, onBoardKg: 1300 });
 near('alternativa da ida manda no mínimo', m.need, 20 + 400 + 600 + 200, 1e-9);
 ok('Campos avisa', R.touchesCampos([nav.lookup('9PAY')]) && !R.touchesCampos(idaPts));
+
+// 9. Padrão H-004: confere com uma folha real (sem vento, 140 kt, 920 lb/h)
+const hIda = R.parseRoute(nav, 'SBFS WE071 WE054 9PRT').pts, hVolta = R.parseRoute(nav, 'FORT WE047 WE069 SBFS').pts;
+const hDirs = [R.buildLegs(hIda), R.buildLegs(hVolta)];
+const h4 = H.compute(hDirs, { tank: 1785, pbo: 10368 });
+[[94, 10.0, 976, 201, 1584], [127, 57.6, 2457, 378, 1206], [51, 7.6, 2891, 111, 1095], [38, 2.5, 3435, 107, 988], [288, 61.7, 5020, 405, 583], [328, 10.1, 5578, 123, 460]]
+  .forEach(([proa, dist, acum, lb, rem], i) => {
+    const q = h4.rows[i];
+    near(`H-004 perna ${i + 1}: proa`, q.proa, proa, 1);
+    near(`H-004 perna ${i + 1}: NM`, q.dist, dist, 0.15);
+    near(`H-004 perna ${i + 1}: tempo acumulado (s)`, q.tAcum * 60, acum, 8);
+    near(`H-004 perna ${i + 1}: consumo`, q.lb, lb, 1);
+    near(`H-004 perna ${i + 1}: resta`, q.rem, rem, 3);
+  });
+near('H-004 mínimo', h4.minFuel, 1785, 3);
+near('H-004 autonomia 2:02', h4.autonomia, 122.9, 0.3);
+near('H-004 peso de decolagem', h4.dirs[0].pdec, 12154, 1.5);
+near('H-004 peso de pouso na UM', h4.dirs[0].ppouso, 11463, 2);
+near('H-004 peso de pouso na base', h4.dirs[1].ppouso, 10828, 3);
+near('H-004 carga disponível', h4.dirs[0].disp, 2837, 1.5);
+near('H-004 vento de proa puro', H.groundSpeed(140, 90, 90, 20), 120, 1e-9);
+near('H-004 vento de través', H.groundSpeed(140, 90, 0, 20), Math.sqrt(140 * 140 - 400), 1e-9);
+ok('H-004 vento aumenta o mínimo', H.compute(hDirs, { wdir: 90, wspd: 25 }).minFuel > h4.minFuel + 20);
+fp = P.build({ ...base7, pts: hIda, lv: { code: 'VFR' }, tas: 140 });
+ok('Campos: pontos WE pelo nome', /N0140VFR DCT WE071 DCT WE054 DCT/.test(fp.text), fp.text);
+fp = P.build({ ...base7, pts: hIda, lv: { code: '' }, tas: 140 });
+ok('sem nível não sai mensagem', fp.text === null && /nível/.test(fp.missing.join()), fp.missing);
 
 console.log(`\n${passes} ok, ${fails} falhas`);
 process.exit(fails ? 1 : 0);

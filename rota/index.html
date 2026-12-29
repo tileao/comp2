@@ -173,6 +173,103 @@
             </div>
           </details>
 
+          <details class="adv" id="hBox">
+            <summary>Padrão H-004<span class="adv-badge" id="hBadge"></span></summary>
+            <div class="adv-body">
+              <div class="form-grid form-grid-2">
+                <label class="field">
+                  <span>Velocidade (kt)</span>
+                  <input id="hKt" type="text" inputmode="numeric" placeholder="140" maxlength="3">
+                </label>
+                <label class="field">
+                  <span>Consumo em voo (lb/h)</span>
+                  <input id="hLbh" type="text" inputmode="numeric" placeholder="920" maxlength="4">
+                </label>
+              </div>
+              <div class="form-grid form-grid-2">
+                <label class="field">
+                  <span>Consumo no solo (lb/h)</span>
+                  <input id="hSolo" type="text" inputmode="numeric" placeholder="680" maxlength="4">
+                </label>
+                <label class="field">
+                  <span>Declinação (° W)</span>
+                  <input id="hVar" type="text" inputmode="numeric" placeholder="23" maxlength="2">
+                </label>
+              </div>
+              <div class="form-grid form-grid-2">
+                <label class="field">
+                  <span>Acionamento à decolagem (min)</span>
+                  <input id="hAcion" type="text" inputmode="numeric" placeholder="12" maxlength="2">
+                </label>
+                <label class="field">
+                  <span>Circulação na UM (min)</span>
+                  <input id="hCirc" type="text" inputmode="numeric" placeholder="4" maxlength="2">
+                </label>
+              </div>
+              <div class="form-grid form-grid-2">
+                <label class="field">
+                  <span>Permanência na UM (min)</span>
+                  <input id="hPerm" type="text" inputmode="numeric" placeholder="8" maxlength="3">
+                </label>
+                <label class="field">
+                  <span>Pouso ao corte (min)</span>
+                  <input id="hCorte" type="text" inputmode="numeric" placeholder="5" maxlength="2">
+                </label>
+              </div>
+              <div class="form-grid form-grid-2">
+                <label class="field">
+                  <span>Alternativa (min)</span>
+                  <input id="hAlt" type="text" inputmode="numeric" placeholder="0" maxlength="3">
+                </label>
+                <label class="field">
+                  <span>Reserva (min)</span>
+                  <input id="hRes" type="text" inputmode="numeric" placeholder="30" maxlength="2">
+                </label>
+              </div>
+              <div class="form-grid form-grid-2">
+                <label class="field">
+                  <span>Abastecido (lb)</span>
+                  <input id="hTank" type="text" inputmode="numeric" placeholder="= mínimo" maxlength="4">
+                </label>
+                <label class="field">
+                  <span>PBO (lb)</span>
+                  <input id="hPbo" type="text" inputmode="numeric" placeholder="" maxlength="5">
+                </label>
+              </div>
+              <div class="form-grid form-grid-2">
+                <label class="field">
+                  <span>Pax e bagagem na ida (lb)</span>
+                  <input id="hPayOut" type="text" inputmode="numeric" placeholder="0" maxlength="4">
+                </label>
+                <label class="field">
+                  <span>Pax e bagagem na volta (lb)</span>
+                  <input id="hPayBack" type="text" inputmode="numeric" placeholder="0" maxlength="4">
+                </label>
+              </div>
+              <div class="form-grid form-grid-2">
+                <label class="field">
+                  <span>Vento: direção (° V)</span>
+                  <input id="hWdir" type="text" inputmode="numeric" placeholder="" maxlength="3">
+                </label>
+                <label class="field">
+                  <span>Vento: kt</span>
+                  <input id="hWspd" type="text" inputmode="numeric" placeholder="0" maxlength="2">
+                </label>
+              </div>
+              <div class="form-grid form-grid-2">
+                <label class="field">
+                  <span>Nível na ida (item 15)</span>
+                  <input id="hLvOut" type="text" placeholder="F035, A015 ou VFR" maxlength="4" class="route-input" autocapitalize="characters" autocorrect="off" spellcheck="false">
+                </label>
+                <label class="field">
+                  <span>Nível na volta (item 15)</span>
+                  <input id="hLvBack" type="text" placeholder="F035, A015 ou VFR" maxlength="4" class="route-input" autocapitalize="characters" autocorrect="off" spellcheck="false">
+                </label>
+              </div>
+              <p class="helper">Não usa a internet. Vento é opcional e vale para a rota toda; sem ele, GS = velocidade, como na folha. A decolagem informada acima entra como ETD e EOBT.</p>
+            </div>
+          </details>
+
           <details class="adv" id="fplBox">
             <summary>Dados do plano de voo<span class="adv-badge" id="fplBadge"></span></summary>
             <div class="adv-body">
@@ -298,6 +395,7 @@
           <button class="viewer-tab" data-tab="pernas" type="button">Pernas</button>
           <button class="viewer-tab" data-tab="comb" type="button">Combustível</button>
           <button class="viewer-tab" data-tab="fpl" type="button">FPL</button>
+          <button class="viewer-tab" data-tab="h004" type="button">H-004</button>
         </div>
       </div>
       <div class="tab-body" id="tab-niveis">
@@ -312,13 +410,18 @@
       <div class="tab-body" id="tab-fpl" hidden>
         <div id="fplOut"><p class="source-line">O plano de voo aparece depois do cálculo.</p></div>
       </div>
+      <div class="tab-body" id="tab-h004" hidden>
+        <div id="hOut"></div>
+      </div>
     </section>
   </section>
 </main>
 <script src="../combustivel/cruise-data.js"></script>
 <script src="../combustivel/engine.js"></script>
 <script src="nav-data.js"></script>
+<script src="nav-campos.js"></script>
 <script src="route.js"></script>
+<script src="h004.js"></script>
 <script src="fpl.js"></script>
 <script src="app.js"></script>
 <script src="../shared/pwa.js"></script>

@@ -38,5 +38,7 @@ Página de teste, sem link na Home. A rota é digitada como no FMS (ex.: `SBJR D
 - **Níveis:** na Bacia de Santos, os da CIRCEA 100-109 (2.4.3): ida FL025, FL045, FL065 e FL085; volta FL035, FL055, FL075 e FL095. Fora dela, 1000 a 8000 ft com o QNH.
 - **Vento:** previsão de modelo do Open-Meteo nos níveis de 1000 a 700 hPa, interpolada no tempo e em ln p, um ponto a cada ~30 NM. Não é produto oficial: conferir na REDEMET. A última resposta fica guardada para uso sem rede.
 - **Consumo:** o motor do fluxo Combustível em cada perna, com o vento e a OAT do nível; best range ou 150 KTAS. Na UM, 9 lb/min em FLIGHT (OM-B I01 R00, 0.21). Não inclui partida e táxi, subida e descida, alternativa nem contingência.
+- **Padrão H-004:** aba com velocidade e consumo fixos e as correções da folha (acionamento, circulação, permanência e corte), sem internet; gera também os dois planos de voo. `rota/h004.js`, conferido nos testes com uma folha real. Vento opcional, constante na rota.
+- **Bacia de Campos:** `rota/nav-campos.js` tem só WE047, WE054, WE069, WE071 e a UM 9PRT; não é a malha da AIC-N 23/26.
 - **Testes:** `node tools/rota/test_rota.js`.
 

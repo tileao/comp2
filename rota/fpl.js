@@ -25,7 +25,7 @@
   }
 
   // Ponto dentro da rota: só ponto publicado sai pelo nome; UM, base sobrevoada e coordenada saem em lat/long.
-  const isNamed = (p) => p.k === 'santos' && /^[A-Z0-9]{2,5}$/.test(p.id);
+  const isNamed = (p) => (p.k === 'santos' || p.k === 'campos') && /^[A-Z0-9]{2,5}$/.test(p.id);
   const pointName = (p) => (isNamed(p) ? p.id : coord(p));
 
   // Item 15c. Entre dois pontos: aerovia ou DCT (dispensado entre duas coordenadas).
@@ -72,6 +72,7 @@
     };
   }
   function levelField(lv) {
+    if (lv.code) return lv.code; // digitado como no item 15 (F035, A015, VFR)
     return lv.alt != null ? 'A' + pad(Math.round(lv.alt / 100), 3) : lv.label.replace('FL', 'F');
   }
 
@@ -92,6 +93,7 @@
     const pbn = compact(ac.pbn);
     if (equipOk && equip.split('/')[0].includes('R')) need(pbn, 'PBN/ (o item 10 tem R)');
     need(o.eobt != null, 'hora de decolagem (item 13)');
+    need(o.lv.code !== '', 'nível de voo (item 15)');
     need(o.pob > 0, 'pessoas a bordo (item 19)');
     // Autonomia menor que o EET: o voo não chega ao destino com esse combustível.
     need(o.endH > o.eetH, 'combustível: a autonomia (item 19) é menor que o tempo até o destino (item 16)');
@@ -121,7 +123,7 @@
       9: 'A139/L',
       10: equip,
       13: dep.code + (t ? t.hhmm : ''),
-      15: `N${pad(Math.round(o.tas), 4)}${levelField(o.lv)} ${routeField(o.pts)}`,
+      15: `N${pad(Math.round(o.tas), 4)}${o.lv.code === '' ? '' : levelField(o.lv)} ${routeField(o.pts)}`,
       16: `${dest.code}${hhmm(o.eetH)}${altn ? ' ' + altn.code : ''}`,
       18: i18.join(' ') || '0',
       19: `E/${o.endH > 0 ? hhmmFloor(o.endH) : ''} P/${o.pob > 0 ? pad(o.pob, 3) : ''}${extra19 ? ' ' + extra19 : ''}`,

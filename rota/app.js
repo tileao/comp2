@@ -9,6 +9,7 @@
   const F = window.AW139Fuel;
   const R = window.AW139Route;
   const P = window.AW139Fpl;
+  const H = window.AW139H004;
   const E = F.create(window.AW139_CRUISE);
   const nav = R.createNav(window.AW139_NAV);
   const KG_TO_LB = F.KG_TO_LB;
@@ -20,12 +21,14 @@
   const DECK_LB_MIN = 9; // OM-B I01 R00, 0.21 (p.43): consumo no solo (MPOG) em FLIGHT
   // RFM Seção 9, Tabela 9-1 — mesmos ids do fluxo Combustível
   const EQ_CF = { eq1: 0.3, eq2: 0.3, eq3: 0.3, eq4: 0.3, eq5: 0.2, eq6: 0.4, eq7: 0.4, eq8: 0.5 };
-  const FIELDS = ['rtOut', 'rtBack', 'depDate', 'dep', 'deck', 'fuel', 'weight', 'weightBack', 'reserve', 'qnh',
+  const H_NUM = ['hKt', 'hLbh', 'hSolo', 'hVar', 'hAcion', 'hCirc', 'hPerm', 'hCorte', 'hAlt', 'hRes', 'hTank', 'hPbo', 'hPayOut', 'hPayBack', 'hWdir', 'hWspd'];
+  const H_TXT = ['hLvOut', 'hLvBack'];
+  const FIELDS = [...H_NUM, ...H_TXT, 'rtOut', 'rtBack', 'depDate', 'dep', 'deck', 'fuel', 'weight', 'weightBack', 'reserve', 'qnh',
     'taxi', 'addMin', 'contPct', 'altOut', 'altBack', 'pobOut', 'pobBack'];
   const SELECTS = ['unit', 'reserveMode', 'speed', 'levels'];
-  const NUMERIC = ['dep', 'deck', 'fuel', 'weight', 'weightBack', 'reserve', 'qnh', 'taxi', 'addMin', 'contPct', 'pobOut', 'pobBack'];
+  const NUMERIC = [...H_NUM, 'dep', 'deck', 'fuel', 'weight', 'weightBack', 'reserve', 'qnh', 'taxi', 'addMin', 'contPct', 'pobOut', 'pobBack'];
   const AC_FIELDS = ['ident', 'reg', 'rules', 'ftype', 'equip', 'pbn', 'umMode', 'opr', 'rmk', 'item19'];
-  const TABS = { niveis: 'Comparação por nível', pernas: 'Pernas no melhor nível', comb: 'Combustível mínimo', fpl: 'Plano de voo' };
+  const TABS = { niveis: 'Comparação por nível', pernas: 'Pernas no melhor nível', comb: 'Combustível mínimo', fpl: 'Plano de voo', h004: 'Planejamento H-004' };
   const state = { last: null, tab: 'niveis', busy: false };
 
   // ---------- entrada ----------
@@ -140,7 +143,7 @@
   }
   function camposWarn(p) {
     const has = [p.ida, p.volta].some((r) => r && R.touchesCampos(r.pts));
-    return has ? 'Bacia de Campos: a malha de quadrículas da AIC-N 23/26 (26/11/2026) não está nesta base. Confira rota e nível na publicação.' : '';
+    return has ? 'Bacia de Campos: a malha de quadrículas da AIC-N 23/26 (26/11/2026) não está completa nesta base. Confira rota e nível na publicação.' : '';
   }
   function updateRouteInfo() {
     const p = parseBoth();
@@ -154,6 +157,7 @@
     line(p.reversed ? 'Volta (inverso)' : 'Volta', p.volta);
     for (const w of [reverseWarn(p), camposWarn(p)]) if (w) lines.push(`<span class="ri-warn">${w}</span>`);
     $('routeInfo').innerHTML = lines.join('<br>');
+    renderH004();
   }
 
   // ---------- vento ----------
@@ -458,14 +462,17 @@
     if (!fpls.length) { $('fplOut').innerHTML = '<p class="err-line">Sem solução nas cartas: não dá para montar o plano de voo.</p>'; return; }
     const low = s.fp && s.fp.left < 0 ? `Combustível abaixo do mínimo: faltam ${qty(-s.fp.left)}. Veja a aba Combustível.` : '';
     const warns = [low, reverseWarn(s.p), camposWarn(s.p)].filter(Boolean).map((w) => `<p class="fpl-warn">${w}</p>`).join('');
-    $('fplOut').innerHTML = warns + fpls.map((f, i) => `<div class="dir-wrap ${i ? 'volta' : 'ida'}"><div class="dir-head ${i ? 'volta' : 'ida'}">${esc(f.title)}</div>` +
-      (f.missing.length ? `<p class="fpl-warn">Falta: ${f.missing.map(esc).join('; ')}.</p>` : '') +
-      '<dl class="fpl-list">' + f.items.map(([n, name, v]) => `<div><dt><b>${n}</b> ${esc(name)}</dt><dd>${esc(v) || '—'}</dd></div>`).join('') + '</dl>' +
-      `<button class="ghost-btn fpl-copy" type="button" data-i="${i}"${f.text ? '' : ' disabled'}>${f.text ? 'Copiar plano' : 'Complete os dados para copiar'}</button></div>`).join('') +
+    $('fplOut').innerHTML = warns + fplHtml(fpls, 'vento') +
       '<p class="source-line">O app não envia o plano: confira cada item e envie pelo FPL BR ou pelo SIGMA. EOBT = decolagem menos o táxi. EET e autonomia vêm da previsão de vento e do consumo de cruzeiro. Velocidade é a TAS média do trecho. Pontos e aerovias: Carta Especial da Bacia de Santos de 28 NOV 24; confira a edição em vigor no AISWEB.</p>';
   }
+  function fplHtml(fpls, src) {
+    return fpls.map((f, i) => `<div class="dir-wrap ${i ? 'volta' : 'ida'}"><div class="dir-head ${i ? 'volta' : 'ida'}">${esc(f.title)}</div>` +
+      (f.missing.length ? `<p class="fpl-warn">Falta: ${f.missing.map(esc).join('; ')}.</p>` : '') +
+      '<dl class="fpl-list">' + f.items.map(([n, name, v]) => `<div><dt><b>${n}</b> ${esc(name)}</dt><dd>${esc(v) || '—'}</dd></div>`).join('') + '</dl>' +
+      `<button class="ghost-btn fpl-copy" type="button" data-src="${src}" data-i="${i}"${f.text ? '' : ' disabled'}>${f.text ? 'Copiar plano' : 'Complete os dados para copiar'}</button></div>`).join('');
+  }
   async function copyFpl(btn) {
-    const f = buildFpls()[+btn.dataset.i];
+    const f = (btn.dataset.src === 'h004' ? state.h004 || [] : buildFpls())[+btn.dataset.i];
     if (!f || !f.text) return;
     const txt = `${f.text}\nITEM 19: ${f.supplementary}`;
     let done = false;
@@ -480,6 +487,71 @@
     }
     btn.textContent = done ? 'Copiado' : 'Não deu para copiar';
     setTimeout(() => { btn.textContent = 'Copiar plano'; }, 2000);
+  }
+
+  // ---------- H-004 ----------
+  const hms = (m) => { const t = Math.round(m * 60); return `${Math.floor(t / 3600)}:${pad(Math.floor(t / 60) % 60, 2)}:${pad(t % 60, 2)}`; };
+  const hmF = (m) => `${Math.floor(m / 60)}:${pad(Math.floor(m % 60 + 1e-6), 2)}`;
+  function renderH004() {
+    state.h004 = [];
+    const out = $('hOut');
+    const p = parseBoth();
+    if (!p.ida || p.ida.errors.length || !p.volta || p.volta.errors.length) { out.innerHTML = '<p class="source-line">Digite a rota de ida e volta.</p>'; return; }
+    const dirs = [R.buildLegs(p.ida.pts), R.buildLegs(p.volta.pts)];
+    const opt = {};
+    for (const [id, k] of [['hKt', 'kt'], ['hLbh', 'lbh'], ['hSolo', 'lbhSolo'], ['hVar', 'varW'], ['hAcion', 'acion'], ['hCirc', 'circ'],
+      ['hPerm', 'perm'], ['hCorte', 'corte'], ['hAlt', 'altern'], ['hRes', 'reserva'], ['hTank', 'tank'], ['hPbo', 'pbo'], ['hWdir', 'wdir'], ['hWspd', 'wspd']]) {
+      const v = num(id);
+      if (v != null) opt[k] = v;
+    }
+    opt.pay = [num('hPayOut') || 0, num('hPayBack') || 0];
+    let c;
+    try {
+      if (!dirs[0].length || !dirs[1].length) throw new Error('Rota sem distância entre os pontos.');
+      if (opt.wspd && opt.wdir == null) throw new Error('Falta a direção do vento.');
+      if (opt.kt === 0 || opt.lbh === 0) throw new Error('Velocidade e consumo precisam ser maiores que zero.');
+      c = H.compute(dirs, opt);
+    } catch (e) { out.innerHTML = `<p class="err-line">${esc(e.message)}</p>`; return; }
+    const lb = (v) => r0(v).toLocaleString('pt-BR');
+    const warns = [];
+    // até 5 lb: arredondamento da folha
+    if (c.extra < -5) warns.push(`Abastecimento abaixo do mínimo: faltam ${lb(-c.extra)} lb.`);
+    else if (c.extra < 20) warns.push('Abastecido no mínimo exato: sem margem para vento, desvio ou espera.');
+    if (!opt.wspd) warns.push('Sem vento: tempos e consumo supõem GS igual à velocidade.');
+    if (!c.o.altern) warns.push('Sem combustível de alternativa.');
+    c.dirs.forEach((d, i) => { if (d.disp != null && d.disp < 0) warns.push(`Peso de decolagem na ${i ? 'volta' : 'ida'} acima de ${lb(c.o.max)} lb.`); });
+    const cw = camposWarn(p);
+    if (cw) warns.push(cw);
+    let h = warns.map((w) => `<p class="fpl-warn">${esc(w)}</p>`).join('');
+    h += '<div class="table-wrap"><table class="fuel-table h-table"><thead><tr><th>Perna</th><th>Proa M</th><th>NM</th><th>GS</th><th>Tempo</th><th>Correç.</th><th>T. acum.</th><th>Cons. lb</th><th>Resta lb</th></tr></thead><tbody>';
+    const nm = (q) => esc(q.k === 'um' && q.nome ? q.nome : q.id);
+    for (const r of c.rows) {
+      h += `<tr${r.land ? ' class="land"' : ''}><td>${nm(r.from)}–${nm(r.to)}</td><td>${pad(r0(r.proa) % 360 || 360, 3)}</td><td>${r.dist.toFixed(1).replace('.', ',')}</td><td>${r0(r.gs)}</td>` +
+        `<td>${hms(r.fly)}</td><td>${hms(r.corr)}</td><td>${hms(r.tAcum)}</td><td>${lb(r.lb)}</td><td>${lb(r.rem)}</td></tr>`;
+    }
+    h += '</tbody></table></div><dl class="fpl-list h-sum">';
+    const it = (a, b) => { h += `<div><dt>${a}</dt><dd>${b}</dd></div>`; };
+    it('Combustível mínimo', `${lb(c.minFuel)} lb`);
+    it('Abastecido', `${lb(c.tank)} lb`);
+    it('Tempo total', hmF(c.tVoo));
+    it('Autonomia', hmF(c.autonomia));
+    c.dirs.forEach((d, i) => { if (d.pdec != null) it(`Decolagem / pouso, ${i ? 'volta' : 'ida'}`, `${lb(d.pdec)} / ${lb(d.ppouso)} lb · disponível ${lb(d.disp)} lb`); });
+    h += '</dl>';
+    const dep = depTime();
+    const ac = acData();
+    const mk = (i, title, r, alt, lv, pob) => ({ title, ...P.build({
+      ac, pts: r.pts, tas: c.o.kt, lv: { code: /^([FA]\d{3}|VFR)$/.test(lv) ? lv : '' },
+      eobt: dep && !dep.auto ? dep.t + Math.round(c.dirs[i].saida) * 60e3 : null,
+      eetH: c.dirs[i].eet / 60, altn: alt, endH: c.dirs[i].autonomia / 60, pob,
+    }) });
+    const altPt = (id) => { const t = $(id).value.trim(); return t ? nav.lookup(t) : null; };
+    const lvl = (id) => $(id).value.trim().toUpperCase();
+    state.h004 = [mk(0, 'Plano de voo da ida', p.ida, altPt('altOut'), lvl('hLvOut'), num('pobOut')),
+      mk(1, 'Plano de voo da volta', p.volta, altPt('altBack'), lvl('hLvBack'), num('pobBack'))];
+    if (c.extra < -5) for (const f of state.h004) { f.text = null; f.missing.push('combustível mínimo'); }
+    for (const [id, i] of [['altOut', 0], ['altBack', 1]]) if ($(id).value.trim() && !altPt(id)) { state.h004[i].text = null; state.h004[i].missing.push('alternativa que esteja na base'); }
+    h += fplHtml(state.h004, 'h004');
+    out.innerHTML = h + '<p class="source-line">O app não envia o plano: confira cada item e envie pelo FPL BR ou pelo SIGMA. EOBT = ETD. EET: decolagem até a vertical do destino, sem a circulação. Autonomia: na ida desde o acionamento; na volta desde o pouso na UM. O padrão da folha é da empresa: a folha oficial continua valendo.</p>';
   }
 
   function lvTable(title, cls, r, legs, plan) {
@@ -602,6 +674,9 @@
 
   // ---------- interface ----------
   function syncUi() {
+    renderH004();
+    const lvs = H_TXT.map((id) => $(id).value.trim().toUpperCase()).filter(Boolean).join(' / ');
+    $('hBadge').textContent = ` · ${num('hKt') || H.DEF.kt} kt · ${num('hLbh') || H.DEF.lbh} lb/h${lvs ? ' · ' + lvs : ''}`;
     const u = unit();
     $('weightLabel').textContent = `Peso na ida (${u})`;
     $('weightBackLabel').textContent = `Peso na volta (${u})`;
@@ -648,7 +723,9 @@
     for (const id of ['reserveMode', 'speed', 'levels']) $(id).addEventListener('change', syncUi);
     for (const id of NUMERIC) $(id).addEventListener('input', () => { sanitize($(id)); syncUi(); });
     $('depDate').addEventListener('change', syncUi);
-    $('altBack').addEventListener('input', syncUi);
+    for (const id of ['altBack', 'altOut', ...H_TXT]) $(id).addEventListener('input', () => { syncUi(); save(); });
+    for (const id of H_NUM) $(id).addEventListener('change', save);
+    $('hOut').addEventListener('click', (ev) => { const b = ev.target.closest('.fpl-copy'); if (b) copyFpl(b); });
     // dados do FPL não mudam o cálculo: só refazem o texto
     for (const id of [...AC_FIELDS, 'pobOut', 'pobBack']) $(id).addEventListener('input', () => { saveAc(); save(); syncUi(); renderFpl(); });
     $('fplOut').addEventListener('click', (ev) => { const b = ev.target.closest('.fpl-copy'); if (b) copyFpl(b); });
