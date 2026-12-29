@@ -21,7 +21,7 @@
   const DECK_LB_MIN = 9; // OM-B I01 R00, 0.21 (p.43): consumo no solo (MPOG) em FLIGHT
   // RFM Seção 9, Tabela 9-1 — mesmos ids do fluxo Combustível
   const EQ_CF = { eq1: 0.3, eq2: 0.3, eq3: 0.3, eq4: 0.3, eq5: 0.2, eq6: 0.4, eq7: 0.4, eq8: 0.5 };
-  const H_NUM = ['hKt', 'hLbh', 'hSolo', 'hVar', 'hAcion', 'hCirc', 'hPerm', 'hCorte', 'hAlt', 'hRes', 'hTank', 'hPbo', 'hPayOut', 'hPayBack', 'hWdir', 'hWspd'];
+  const H_NUM = ['hKt', 'hLbh', 'hSolo', 'hVar', 'hAcion', 'hCirc', 'hPerm', 'hCorte', 'hAlt', 'hRes', 'hTank', 'hMais', 'hPbo', 'hPayOut', 'hPayBack', 'hWdir', 'hWspd'];
   const H_TXT = ['hLvOut', 'hLvBack'];
   const FIELDS = [...H_NUM, ...H_TXT, 'rtOut', 'rtBack', 'depDate', 'dep', 'deck', 'fuel', 'weight', 'weightBack', 'reserve', 'qnh',
     'taxi', 'addMin', 'contPct', 'altOut', 'altBack', 'pobOut', 'pobBack'];
@@ -500,7 +500,7 @@
     const dirs = [R.buildLegs(p.ida.pts), R.buildLegs(p.volta.pts)];
     const opt = {};
     for (const [id, k] of [['hKt', 'kt'], ['hLbh', 'lbh'], ['hSolo', 'lbhSolo'], ['hVar', 'varW'], ['hAcion', 'acion'], ['hCirc', 'circ'],
-      ['hPerm', 'perm'], ['hCorte', 'corte'], ['hAlt', 'altern'], ['hRes', 'reserva'], ['hTank', 'tank'], ['hPbo', 'pbo'], ['hWdir', 'wdir'], ['hWspd', 'wspd']]) {
+      ['hPerm', 'perm'], ['hCorte', 'corte'], ['hAlt', 'altern'], ['hRes', 'reserva'], ['hTank', 'tank'], ['hMais', 'mais'], ['hPbo', 'pbo'], ['hWdir', 'wdir'], ['hWspd', 'wspd']]) {
       const v = num(id);
       if (v != null) opt[k] = v;
     }
@@ -517,6 +517,7 @@
     // até 5 lb: arredondamento da folha
     if (c.extra < -5) warns.push(`Abastecimento abaixo do mínimo: faltam ${lb(-c.extra)} lb.`);
     else if (c.extra < 20) warns.push('Abastecido no mínimo exato: sem margem para vento, desvio ou espera.');
+    if (c.tank > c.o.tankMax) warns.push(`Abastecimento acima do máximo da folha, ${lb(c.o.tankMax)} lb.`);
     if (!opt.wspd) warns.push('Sem vento: tempos e consumo supõem GS igual à velocidade.');
     if (!c.o.altern) warns.push('Sem combustível de alternativa.');
     c.dirs.forEach((d, i) => { if (d.disp != null && d.disp < 0) warns.push(`Peso de decolagem na ${i ? 'volta' : 'ida'} acima de ${lb(c.o.max)} lb.`); });
@@ -532,7 +533,8 @@
     h += '</tbody></table></div><dl class="fpl-list h-sum">';
     const it = (a, b) => { h += `<div><dt>${a}</dt><dd>${b}</dd></div>`; };
     it('Combustível mínimo', `${lb(c.minFuel)} lb`);
-    it('Abastecido', `${lb(c.tank)} lb`);
+    if (c.mais) it('Planejado + a mais', `${lb(c.planned)} + ${lb(c.mais)} lb`);
+    it('Abastecido', `${lb(c.tank)} lb${c.extra >= 0.5 ? ` · ${lb(c.extra)} lb acima do mínimo` : ''}`);
     it('Tempo total', hmF(c.tVoo));
     it('Autonomia', hmF(c.autonomia));
     c.dirs.forEach((d, i) => { if (d.pdec != null) it(`Decolagem / pouso, ${i ? 'volta' : 'ida'}`, `${lb(d.pdec)} / ${lb(d.ppouso)} lb · disponível ${lb(d.disp)} lb`); });

@@ -7,7 +7,7 @@
 (function (root) {
   'use strict';
   const D2R = Math.PI / 180;
-  const DEF = { kt: 140, lbh: 920, lbhSolo: 680, acion: 12, circ: 4, perm: 8, corte: 5, altern: 0, reserva: 30, varW: 23, max: 14991 };
+  const DEF = { kt: 140, lbh: 920, lbhSolo: 680, acion: 12, circ: 4, perm: 8, corte: 5, altern: 0, reserva: 30, varW: 23, max: 14991, tankMax: 3685 };
 
   function groundSpeed(kt, crs, wdir, wspd) {
     if (!wspd) return kt;
@@ -37,7 +37,9 @@
       rows.push({ d, from: l.from, to: l.to, land: lastLeg, proa: (l.crs + o.varW + 360) % 360, dist: l.dist, acum: dist, gs, fly, corr, tot: fly + corr, tAcum: min, lb, burn });
     }));
     const minFuel = burn + ((o.altern + o.reserva) * o.lbh) / 60;
-    const tank = o.tank != null ? o.tank : minFuel;
+    const planned = o.tank != null ? o.tank : minFuel;
+    const mais = o.mais || 0; // a mais do planejado, pedido pela tripulação
+    const tank = planned + mais;
     const extra = tank - minFuel;
     const autonomia = min + o.altern + o.reserva + (extra / o.lbh) * 60;
     for (const r of rows) r.rem = tank - r.burn;
@@ -60,7 +62,7 @@
         disp: zf != null ? o.max - (zf + fuel) : null,
       };
     });
-    return { o, rows, tVoo: min, minFuel, tank, extra, autonomia, dirs: legsOut };
+    return { o, rows, tVoo: min, minFuel, planned, mais, tank, extra, autonomia, dirs: legsOut };
   }
 
   const api = { DEF, compute, groundSpeed };
