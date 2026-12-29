@@ -253,7 +253,26 @@
     return { rows, best, near };
   }
 
-  const api = { createNav, parseRoute, reverseRoute, buildLegs, windUrl, parseWind, windAt, paToHpa, windToDirSpd, levelsFor, planDirection, gcDist, gcCourse, parseLatLon, pointInPoly, LEVELS };
+  // ---------- combustível mínimo ----------
+  // Tudo em kg. contPct, altKg e altIdaKg podem ser null (não informado): entram como zero e a tela avisa.
+  function fuelPlan(o) {
+    const trip = o.idaKg + o.voltaKg;
+    const cont = (trip * (o.contPct || 0)) / 100;
+    const min = o.taxiKg + trip + o.deckKg + cont + (o.altKg || 0) + o.reserveKg;
+    // Ida que termina na alternativa em vez da volta: pode pedir mais que o voo completo.
+    const minIda = o.altIdaKg == null ? null
+      : o.taxiKg + o.idaKg * (1 + (o.contPct || 0) / 100) + o.altIdaKg + o.reserveKg;
+    const need = Math.max(min, minIda || 0);
+    return { trip, cont, min, minIda, need, left: o.onBoardKg - need };
+  }
+
+  // Bacia de Campos: a malha de quadrículas da AIC-N 23/26 (26/11/2026) ainda não está na base.
+  function touchesCampos(pts) {
+    return pts.some((p) => (p.k === 'um' && p.bacia === 'Campos') ||
+      (p.k === 'coord' && p.lat > -23.6 && p.lat < -21 && p.lon > -41.5 && p.lon < -39));
+  }
+
+  const api = { fuelPlan, touchesCampos, createNav, parseRoute, reverseRoute, buildLegs, windUrl, parseWind, windAt, paToHpa, windToDirSpd, levelsFor, planDirection, gcDist, gcCourse, parseLatLon, pointInPoly, LEVELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.AW139Route = api;
 })(typeof window !== 'undefined' ? window : globalThis);

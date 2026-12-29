@@ -4,8 +4,11 @@ const path = require('path');
 global.window = {};
 require(path.join(__dirname, '../../combustivel/cruise-data.js'));
 require(path.join(__dirname, '../../rota/nav-data.js'));
+require(path.join(__dirname, '../../rota/nav-campos.js'));
 const F = require(path.join(__dirname, '../../combustivel/engine.js'));
 const R = require(path.join(__dirname, '../../rota/route.js'));
+const P = require(path.join(__dirname, '../../rota/fpl.js'));
+const H = require(path.join(__dirname, '../../rota/h004.js'));
 const E = F.create(window.AW139_CRUISE);
 const nav = R.createNav(window.AW139_NAV);
 
@@ -100,6 +103,72 @@ near('resposta: de 090°', pd.dir, 90, 0.01);
 let threw = false;
 try { R.parseWind(mock, 3); } catch (e) { threw = true; }
 ok('resposta com número errado de pontos', threw);
+
+// 7. FPL
+function eq(name, got, want) { ok(name, got === want, `obtido ${got}, esperado ${want}`); }
+const rf = (t) => P.routeField(R.parseRoute(nav, t).pts);
+eq('coordenada UM', P.coord(nav.lookup('9PMO')), '2501S04240W'); // 25°01,38'S 042°40,07'W
+eq('coordenada: 59,6 min vira grau inteiro', P.coord({ lat: -(24 + 59.6 / 60), lon: -(41 + 59.7 / 60) }), '2500S04200W');
+eq('rota com aerovia: só entrada e saída', rf('SBJR DIBIL KZ204 BS072 9PMO'), 'DCT DIBIL KZ204 BS072 DCT');
+eq('rota direta', rf('SBJR 9PMO'), 'DCT');
+eq('coordenadas seguidas sem DCT', rf('SBJR 2330S04300W 2400S04250W 9PMO'), 'DCT 2330S04300W 2400S04250W DCT');
+eq('coordenada com décimos', rf('SBJR 2501.6S04240.1W 9PMO'), 'DCT 2502S04240W DCT');
+eq('UM e base no meio da rota viram coordenada', rf('SBJR 9PJN SBCB 9PMO'), 'DCT 2508S04257W 2255S04204W DCT');
+const idaPts = R.parseRoute(nav, 'SBJR DIBIL KZ204 BS072 9PMO').pts;
+const ac = { ident: 'pr-abc', reg: 'PRABC', rules: 'I', type: 'N', equip: 'sdfg/s', pbn: '', umMode: 'zzzz', opr: 'Táxi Aéreo (teste)', rmk: '', item19: 's/m c/Fulano-1' };
+const base7 = { ac, pts: idaPts, lv: { label: 'FL045', pa: 4500, alt: null }, tas: 147.6, eobt: Date.UTC(2026, 11, 31, 23, 50), eetH: 61.2 / 60, altn: nav.lookup('SBCB'), endH: 3.5, pob: 12 };
+let fp = P.build(base7);
+eq('nada faltando', fp.missing.join(), '');
+eq('mensagem da ida', fp.text, '(FPL-PRABC-IN\n-A139/L-SDFG/S\n-SBJR2350\n-N0148F045 DCT DIBIL KZ204 BS072 DCT\n-ZZZZ0102 SBCB\n-DEST/P68 2501S04240W DOF/261231 OPR/TAXI AEREO TESTE)');
+eq('item 19', fp.supplementary, 'E/0330 P/012 S/M C/FULANO 1');
+fp = P.build({ ...base7, ac: { ...ac, umMode: 'code' }, pts: idaPts.slice().reverse().map((q) => ({ ...q, via: undefined })), lv: { label: '3000 ft', pa: 3000, alt: 3000 }, altn: null });
+ok('UM pelo código e altitude em A030', /\n-9PMO2350\n-N0148A030 DCT .*\n-SBJR0102\n-DOF/.test(fp.text), fp.text);
+fp = P.build({ ...base7, ac: { ident: '' }, eobt: null, pob: null, endH: -1 });
+ok('dados faltando: não sai mensagem', fp.text === null && fp.missing.length === 7, fp.missing);
+fp = P.build({ ...base7, endH: 0.9 });
+ok('autonomia menor que o EET: não sai mensagem', fp.text === null && /autonomia/.test(fp.missing.join()), fp.missing);
+fp = P.build({ ...base7, ac: { ...ac, equip: 'SDFGR/S' } });
+ok('R no item 10 pede PBN/', fp.text === null && /PBN/.test(fp.missing.join()), fp.missing);
+
+// 8. Combustível mínimo (kg)
+let m = R.fuelPlan({ taxiKg: 20, idaKg: 400, deckKg: 40, voltaKg: 380, contPct: 10, altKg: 90, altIdaKg: null, reserveKg: 200, onBoardKg: 1200 });
+near('mínimo ida e volta', m.need, 20 + 400 + 40 + 380 + 78 + 90 + 200, 1e-9);
+near('falta', m.left, -8, 1e-9);
+m = R.fuelPlan({ taxiKg: 20, idaKg: 400, deckKg: 0, voltaKg: 380, contPct: null, altKg: null, altIdaKg: 600, reserveKg: 200, onBoardKg: 1300 });
+near('alternativa da ida manda no mínimo', m.need, 20 + 400 + 600 + 200, 1e-9);
+ok('Campos avisa', R.touchesCampos([nav.lookup('9PAY')]) && !R.touchesCampos(idaPts));
+
+// 9. Padrão H-004: confere com uma folha real (sem vento, 140 kt, 920 lb/h)
+const hIda = R.parseRoute(nav, 'SBFS WE071 WE054 9PRT').pts, hVolta = R.parseRoute(nav, 'FORT WE047 WE069 SBFS').pts;
+const hDirs = [R.buildLegs(hIda), R.buildLegs(hVolta)];
+const h4 = H.compute(hDirs, { tank: 1785, pbo: 10368 });
+[[94, 10.0, 976, 201, 1584], [127, 57.6, 2457, 378, 1206], [51, 7.6, 2891, 111, 1095], [38, 2.5, 3435, 107, 988], [288, 61.7, 5020, 405, 583], [328, 10.1, 5578, 123, 460]]
+  .forEach(([proa, dist, acum, lb, rem], i) => {
+    const q = h4.rows[i];
+    near(`H-004 perna ${i + 1}: proa`, q.proa, proa, 1);
+    near(`H-004 perna ${i + 1}: NM`, q.dist, dist, 0.15);
+    near(`H-004 perna ${i + 1}: tempo acumulado (s)`, q.tAcum * 60, acum, 8);
+    near(`H-004 perna ${i + 1}: consumo`, q.lb, lb, 1);
+    near(`H-004 perna ${i + 1}: resta`, q.rem, rem, 3);
+  });
+near('H-004 mínimo', h4.minFuel, 1785, 3);
+near('H-004 autonomia 2:02', h4.autonomia, 122.9, 0.3);
+near('H-004 peso de decolagem', h4.dirs[0].pdec, 12154, 1.5);
+near('H-004 peso de pouso na UM', h4.dirs[0].ppouso, 11463, 2);
+near('H-004 peso de pouso na base', h4.dirs[1].ppouso, 10828, 3);
+near('H-004 carga disponível', h4.dirs[0].disp, 2837, 1.5);
+const h4m = H.compute(hDirs, { tank: 1785, pbo: 10368, mais: 300 });
+near('H-004 a mais: abastecido', h4m.tank, 2085, 1e-9);
+near('H-004 a mais: autonomia', h4m.autonomia - h4.autonomia, (300 / 920) * 60, 1e-9);
+near('H-004 a mais: peso e resto', h4m.dirs[0].pdec - h4.dirs[0].pdec + h4m.rows[5].rem - h4.rows[5].rem, 600, 1e-9);
+near('H-004 a mais sobre o mínimo', H.compute(hDirs, { mais: 200 }).extra, 200, 1e-9);
+near('H-004 vento de proa puro', H.groundSpeed(140, 90, 90, 20), 120, 1e-9);
+near('H-004 vento de través', H.groundSpeed(140, 90, 0, 20), Math.sqrt(140 * 140 - 400), 1e-9);
+ok('H-004 vento aumenta o mínimo', H.compute(hDirs, { wdir: 90, wspd: 25 }).minFuel > h4.minFuel + 20);
+fp = P.build({ ...base7, pts: hIda, lv: { code: 'VFR' }, tas: 140 });
+ok('Campos: pontos WE pelo nome', /N0140VFR DCT WE071 DCT WE054 DCT/.test(fp.text), fp.text);
+fp = P.build({ ...base7, pts: hIda, lv: { code: '' }, tas: 140 });
+ok('sem nível não sai mensagem', fp.text === null && /nível/.test(fp.missing.join()), fp.missing);
 
 console.log(`\n${passes} ok, ${fails} falhas`);
 process.exit(fails ? 1 : 0);
