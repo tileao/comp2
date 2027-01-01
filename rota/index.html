@@ -39,6 +39,10 @@
           </div>
         </div>
         <form onsubmit="return false" autocomplete="off">
+          <div class="section-label">Folha H-004</div>
+          <label class="ghost-btn sheet-btn" for="sheetFile"><span id="sheetBtn">Carregar PDF</span></label>
+          <input id="sheetFile" class="sheet-file" type="file" accept="application/pdf,.pdf">
+          <div class="route-info" id="sheetInfo" aria-live="polite"></div>
           <div class="section-label">Rota</div>
           <div class="form-grid">
             <label class="field">
@@ -428,6 +432,7 @@
 <script src="nav-campos.js"></script>
 <script src="route.js"></script>
 <script src="h004.js"></script>
+<script src="h004-pdf.js"></script>
 <script src="fpl.js"></script>
 <script src="app.js"></script>
 <script src="../shared/pwa.js"></script>
