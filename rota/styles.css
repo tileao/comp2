@@ -44,3 +44,7 @@
 .h-table tr.land td{border-bottom:2px solid rgba(70,194,186,.45)}
 .h-sum{margin:14px 0 22px}
 #hOut .dir-wrap+.dir-wrap{margin-top:22px}
+.sheet-btn{display:flex;align-items:center;justify-content:center;height:44px;margin:0 0 8px;border-radius:10px;font-weight:700;cursor:pointer}
+.sheet-file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.sheet-file:focus-visible+.route-info{outline:2px solid #46C2BA}
+.ri-ok{color:#8df0b4}

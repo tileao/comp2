@@ -170,5 +170,32 @@ ok('Campos: pontos WE pelo nome', /N0140VFR DCT WE071 DCT WE054 DCT/.test(fp.tex
 fp = P.build({ ...base7, pts: hIda, lv: { code: '' }, tas: 140 });
 ok('sem nível não sai mensagem', fp.text === null && /nível/.test(fp.missing.join()), fp.missing);
 
+// 10. Leitura da folha em PDF (textos de uma folha real, com voo, aeronave, cliente e tripulação trocados)
+const X = require(path.join(__dirname, '../../rota/h004-pdf.js'));
+const fix = () => JSON.parse(require('fs').readFileSync(path.join(__dirname, 'h004-fixture.json'), 'utf8'));
+const sh = X.parse(fix());
+eq('folha: trechos', sh.sectors.map((q) => q.names.join(' ')).join(' | '), 'SBFS WE071 WE054 FORT | FORT WE047 WE069 SBFS');
+eq('folha: ETD em UTC', new Date(sh.etd).toISOString(), '2030-01-15T10:05:00.000Z');
+eq('folha: parâmetros', JSON.stringify(sh.opt), JSON.stringify({ kt: 140, lbh: 920, tank: 1785, pbo: 10368, tankMax: 3685, altern: 0, reserva: 30, max: 14991, acion: 12, circ: 4, perm: 8, corte: 5, lbhSolo: 680 }));
+eq('folha: tripulação', sh.crew.map((q) => [q.role, q.nome, q.anac].join()).join(';'), '1P,FULANO,111111;2P,BELTRANO SILVA,222222');
+eq('folha: prefixo e UM', sh.prefixo + sh.pts.FORT.id + sh.pts.FORT.um + sh.pts.WE071.um, 'PRXYZ9PRTtruefalse');
+ok('folha: avisa do OAT 0', /OAT 0/.test(sh.warns.join()) && sh.warns.length === 1, sh.warns);
+const shDirs = X.sectorPts(sh).map((q) => R.buildLegs(q));
+sh.opt.varW = X.variation(sh, shDirs.flat());
+eq('folha: declinação', sh.opt.varW, 23);
+eq('folha: cálculo bate', X.check(sh, H.compute(shDirs, sh.opt)).join(), '');
+ok('folha: diferença aparece', X.check(sh, H.compute(shDirs, { ...sh.opt, perm: 12 })).length > 0);
+// três trechos: pouso também no meio da volta
+let fx = fix();
+fx.push({ p: 1, s: '11,000 Lb', x: 340, y: 362.1, w: 35.6 });
+eq('folha: três trechos', X.parse(fx).sectors.length, 3);
+const bad = (name, items, re) => { let m = ''; try { X.parse(items); } catch (e) { m = e.message; } ok(name, re.test(m), m); };
+bad('PDF sem texto', [], /não tem texto/);
+bad('outro PDF', [{ p: 1, s: 'Recibo', x: 1, y: 1, w: 9 }], /não é uma folha/);
+bad('ponto sem coordenada', fix().filter((i) => !(i.s.startsWith('S22°11') )), /WE054/);
+const nv = R.createNav(window.AW139_NAV);
+ok('ponto da folha entra na base', nv.add({ id: 'WE999', nome: 'WE999', lat: -22, lon: -40 }).pt.k === 'campos' && nv.lookup('WE999').lat === -22);
+ok('coordenada diferente é medida', nv.add({ id: 'WE071', nome: 'WE071', lat: -22.5, lon: -40.9 }).moved > 25);
+
 console.log(`\n${passes} ok, ${fails} falhas`);
 process.exit(fails ? 1 : 0);

@@ -10,6 +10,7 @@
   const R = window.AW139Route;
   const P = window.AW139Fpl;
   const H = window.AW139H004;
+  const X = window.AW139H004Pdf;
   const E = F.create(window.AW139_CRUISE);
   const nav = R.createNav(window.AW139_NAV);
   const KG_TO_LB = F.KG_TO_LB;
@@ -29,7 +30,7 @@
   const NUMERIC = [...H_NUM, 'dep', 'deck', 'fuel', 'weight', 'weightBack', 'reserve', 'qnh', 'taxi', 'addMin', 'contPct', 'pobOut', 'pobBack'];
   const AC_FIELDS = ['ident', 'reg', 'rules', 'ftype', 'equip', 'pbn', 'umMode', 'opr', 'rmk', 'item19'];
   const TABS = { niveis: 'Comparação por nível', pernas: 'Pernas no melhor nível', comb: 'Combustível mínimo', fpl: 'Plano de voo', h004: 'Planejamento H-004' };
-  const state = { last: null, tab: 'niveis', busy: false };
+  const state = { sheet: null, last: null, tab: 'niveis', busy: false };
 
   // ---------- entrada ----------
   function num(id) {
@@ -489,6 +490,90 @@
     setTimeout(() => { btn.textContent = 'Copiar plano'; }, 2000);
   }
 
+  // ---------- folha H-004 em PDF ----------
+  // A folha vale enquanto a rota for a dela; mudou a rota, o cálculo volta aos campos.
+  const sheetOn = () => !!state.sheet && $('rtOut').value.trim() === state.sheet.rt[0] && $('rtBack').value.trim() === state.sheet.rt[1];
+  function sheetAddPts(s) {
+    const warns = [];
+    const land = new Set(s.sectors.flatMap((q) => [q.names[0], q.names[q.names.length - 1]]));
+    for (const [n, p] of Object.entries(s.pts)) {
+      const r = nav.add({ ...p, land: land.has(n) });
+      if (r.moved > 0.5) warns.push(`${n}: a coordenada da folha está a ${r.moved.toFixed(1).replace('.', ',')} NM da base do app. Vale a da folha.`);
+    }
+    return warns;
+  }
+  const sheetPts = (s) => s.sectors.map((q) => q.names.map((n) => ({ ...nav.lookup(s.pts[n].id) })));
+  async function loadSheet(file) {
+    const info = $('sheetInfo');
+    $('sheetBtn').textContent = 'Lendo…';
+    try {
+      const s = await X.read(await file.arrayBuffer());
+      applySheet(s);
+    } catch (e) {
+      info.innerHTML = `<span class="ri-err">${esc(e.message || e)} Nada foi alterado.</span>`;
+    }
+    $('sheetBtn').textContent = state.sheet ? 'Carregar outro PDF' : 'Carregar PDF';
+  }
+  function applySheet(s) {
+    const set = (id, v) => { $(id).value = v == null ? '' : String(v); };
+    const warns = s.warns.concat(sheetAddPts(s));
+    const dirs = sheetPts(s).map((q) => R.buildLegs(q));
+    if (dirs.some((d, i) => d.length !== s.sectors[i].names.length - 1)) throw new Error('A folha tem perna sem distância.');
+    const varW = X.variation(s, dirs.flat());
+    if (varW != null) s.opt.varW = varW;
+    s.diff = X.check(s, H.compute(dirs, { ...s.opt, pay: s.sectors.map((q) => q.pay) }));
+    const ids = s.sectors.map((q) => q.names.map((n) => s.pts[n].id));
+    // mais de dois trechos: a aba de vento recebe o resto do voo como volta; a H-004 usa todos os trechos
+    s.rt = [ids[0].join(' '), ids.length > 1 ? [ids[1][0], ...ids.slice(1).flatMap((q) => q.slice(1))].join(' ') : ''];
+    // voo novo: nada do anterior fica
+    for (const id of FIELDS) set(id, '');
+    set('rtOut', s.rt[0]);
+    set('rtBack', s.rt[1]);
+    const d = new Date(s.etd);
+    set('depDate', d.toISOString().slice(0, 10));
+    set('dep', pad(d.getUTCHours(), 2) + pad(d.getUTCMinutes(), 2));
+    const o = s.opt;
+    for (const [id, k] of [['hKt', 'kt'], ['hLbh', 'lbh'], ['hSolo', 'lbhSolo'], ['hVar', 'varW'], ['hAcion', 'acion'], ['hCirc', 'circ'], ['hPerm', 'perm'],
+      ['hCorte', 'corte'], ['hAlt', 'altern'], ['hRes', 'reserva'], ['hTank', 'tank'], ['hPbo', 'pbo']]) set(id, o[k]);
+    const last = s.sectors.length > 1 ? s.sectors[1] : null;
+    set('hPayOut', s.sectors[0].pay);
+    set('hPayBack', last ? last.pay : '');
+    if (s.crew.length) {
+      set('pobOut', s.crew.length + s.sectors[0].pax);
+      set('pobBack', last ? s.crew.length + last.pax : '');
+    }
+    const old = $('ident').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (s.prefixo) {
+      if (old && old !== s.prefixo && $('equip').value.trim()) warns.push(`Equipamento e PBN são os que estavam para ${old}: confira para ${s.prefixo}.`);
+      set('ident', s.prefixo);
+      set('reg', '');
+    }
+    if (s.bristow && !$('opr').value.trim()) set('opr', 'BRISTOW');
+    const pic = s.crew.find((c) => c.role === '1P');
+    if (pic) set('item19', `${$('item19').value.replace(/(^|\s)C\/.*$/i, '').trim()} C/${pic.nome} ${pic.anac}`.trim());
+    s.warns = warns;
+    state.sheet = s;
+    state.last = null;
+    resetResult('Aguardando', 'warn');
+    save();
+    saveAc();
+    syncUi();
+    updateRouteInfo();
+    showTab('h004');
+  }
+  function renderSheetInfo() {
+    const s = state.sheet;
+    $('sheetBtn').textContent = s ? 'Carregar outro PDF' : 'Carregar PDF';
+    if (!s) { $('sheetInfo').textContent = 'Preenche os campos com a folha do voo. O arquivo não sai do aparelho.'; return; }
+    const l = new Date(s.etd - 3 * 3600e3);
+    const lines = [`Voo ${esc(s.voo || '—')} · ${esc(s.prefixo)} · ${pad(l.getUTCDate(), 2)}/${pad(l.getUTCMonth() + 1, 2)} às ${pad(l.getUTCHours(), 2)}:${pad(l.getUTCMinutes(), 2)} local`];
+    if (!sheetOn()) lines.push('<span class="ri-warn">A rota foi alterada: o cálculo não usa mais os trechos da folha.</span>');
+    else if (s.diff.length) lines.push(`<span class="ri-err">O cálculo do app não bate com a folha em ${s.diff.length} ${s.diff.length > 1 ? 'itens' : 'item'}. Veja a aba H-004.</span>`);
+    else lines.push('<span class="ri-ok">Lida: o cálculo do app bate com a folha.</span>');
+    if (s.etd < Date.now() - 3 * 3600e3) lines.push('<span class="ri-err">O ETD desta folha já passou: o plano de voo fica bloqueado.</span>');
+    $('sheetInfo').innerHTML = lines.join('<br>');
+  }
+
   // ---------- H-004 ----------
   const hms = (m) => { const t = Math.round(m * 60); return `${Math.floor(t / 3600)}:${pad(Math.floor(t / 60) % 60, 2)}:${pad(t % 60, 2)}`; };
   const hmF = (m) => `${Math.floor(m / 60)}:${pad(Math.floor(m % 60 + 1e-6), 2)}`;
@@ -496,31 +581,38 @@
     state.h004 = [];
     const out = $('hOut');
     const p = parseBoth();
-    if (!p.ida || p.ida.errors.length || !p.volta || p.volta.errors.length) { out.innerHTML = '<p class="source-line">Digite a rota de ida e volta.</p>'; return; }
-    const dirs = [R.buildLegs(p.ida.pts), R.buildLegs(p.volta.pts)];
+    renderSheetInfo();
+    const sh = sheetOn() ? state.sheet : null;
+    if (!sh && (!p.ida || p.ida.errors.length || !p.volta || p.volta.errors.length)) { out.innerHTML = '<p class="source-line">Carregue a folha H-004 ou digite a rota de ida e volta.</p>'; return; }
+    const secPts = sh ? sheetPts(sh) : [p.ida.pts, p.volta.pts];
+    const dirs = secPts.map((q) => R.buildLegs(q));
+    const many = dirs.length > 2;
+    const secName = (i) => (many ? `trecho ${i + 1}` : i ? 'volta' : 'ida');
     const opt = {};
+    if (sh) for (const k of ['max', 'tankMax']) if (sh.opt[k] != null) opt[k] = sh.opt[k];
     for (const [id, k] of [['hKt', 'kt'], ['hLbh', 'lbh'], ['hSolo', 'lbhSolo'], ['hVar', 'varW'], ['hAcion', 'acion'], ['hCirc', 'circ'],
       ['hPerm', 'perm'], ['hCorte', 'corte'], ['hAlt', 'altern'], ['hRes', 'reserva'], ['hTank', 'tank'], ['hMais', 'mais'], ['hPbo', 'pbo'], ['hWdir', 'wdir'], ['hWspd', 'wspd']]) {
       const v = num(id);
       if (v != null) opt[k] = v;
     }
-    opt.pay = [num('hPayOut') || 0, num('hPayBack') || 0];
+    // os campos valem para os dois primeiros trechos; os demais vêm da folha
+    opt.pay = dirs.map((_, i) => (i < 2 ? num(i ? 'hPayBack' : 'hPayOut') || 0 : sh.sectors[i].pay));
     let c;
     try {
-      if (!dirs[0].length || !dirs[1].length) throw new Error('Rota sem distância entre os pontos.');
+      if (dirs.some((d) => !d.length)) throw new Error('Rota sem distância entre os pontos.');
       if (opt.wspd && opt.wdir == null) throw new Error('Falta a direção do vento.');
       if (opt.kt === 0 || opt.lbh === 0) throw new Error('Velocidade e consumo precisam ser maiores que zero.');
       c = H.compute(dirs, opt);
     } catch (e) { out.innerHTML = `<p class="err-line">${esc(e.message)}</p>`; return; }
     const lb = (v) => r0(v).toLocaleString('pt-BR');
-    const warns = [];
+    const warns = sh ? sh.diff.map((d) => `Não bate com a folha. ${d}.`).concat(sh.warns) : [];
     // até 5 lb: arredondamento da folha
     if (c.extra < -5) warns.push(`Abastecimento abaixo do mínimo: faltam ${lb(-c.extra)} lb.`);
     else if (c.extra < 20) warns.push('Abastecido no mínimo exato: sem margem para vento, desvio ou espera.');
     if (c.tank > c.o.tankMax) warns.push(`Abastecimento acima do máximo da folha, ${lb(c.o.tankMax)} lb.`);
     if (!opt.wspd) warns.push('Sem vento: tempos e consumo supõem GS igual à velocidade.');
     if (!c.o.altern) warns.push('Sem combustível de alternativa.');
-    c.dirs.forEach((d, i) => { if (d.disp != null && d.disp < 0) warns.push(`Peso de decolagem na ${i ? 'volta' : 'ida'} acima de ${lb(c.o.max)} lb.`); });
+    c.dirs.forEach((d, i) => { if (d.disp != null && d.disp < 0) warns.push(`Peso de decolagem (${secName(i)}) acima de ${lb(c.o.max)} lb.`); });
     const cw = camposWarn(p);
     if (cw) warns.push(cw);
     let h = warns.map((w) => `<p class="fpl-warn">${esc(w)}</p>`).join('');
@@ -537,7 +629,7 @@
     it('Abastecido', `${lb(c.tank)} lb${c.extra >= 0.5 ? ` · ${lb(c.extra)} lb acima do mínimo` : ''}`);
     it('Tempo total', hmF(c.tVoo));
     it('Autonomia', hmF(c.autonomia));
-    c.dirs.forEach((d, i) => { if (d.pdec != null) it(`Decolagem / pouso, ${i ? 'volta' : 'ida'}`, `${lb(d.pdec)} / ${lb(d.ppouso)} lb · disponível ${lb(d.disp)} lb`); });
+    c.dirs.forEach((d, i) => { if (d.pdec != null) it(`Decolagem / pouso, ${secName(i)}`, `${lb(d.pdec)} / ${lb(d.ppouso)} lb · disponível ${lb(d.disp)} lb`); });
     h += '</dl>';
     const dep = depTime();
     const ac = acData();
@@ -548,10 +640,11 @@
     }) });
     const altPt = (id) => { const t = $(id).value.trim(); return t ? nav.lookup(t) : null; };
     const lvl = (id) => $(id).value.trim().toUpperCase();
-    state.h004 = [mk(0, 'Plano de voo da ida', p.ida, altPt('altOut'), lvl('hLvOut'), num('pobOut')),
-      mk(1, 'Plano de voo da volta', p.volta, altPt('altBack'), lvl('hLvBack'), num('pobBack'))];
+    state.h004 = secPts.map((pts, i) => mk(i, many ? `Plano de voo do trecho ${i + 1}: ${pts[0].id} a ${pts[pts.length - 1].id}` : `Plano de voo da ${secName(i)}`, { pts },
+      altPt(i ? 'altBack' : 'altOut'), lvl(i ? 'hLvBack' : 'hLvOut'), i < 2 ? num(i ? 'pobBack' : 'pobOut') : sh.crew.length ? sh.crew.length + sh.sectors[i].pax : null));
+    if (many) h += '<p class="fpl-warn">Mais de dois trechos: o nível e a alternativa da volta valem do trecho 2 em diante. Confira em cada plano.</p>';
     if (c.extra < -5) for (const f of state.h004) { f.text = null; f.missing.push('combustível mínimo'); }
-    for (const [id, i] of [['altOut', 0], ['altBack', 1]]) if ($(id).value.trim() && !altPt(id)) { state.h004[i].text = null; state.h004[i].missing.push('alternativa que esteja na base'); }
+    state.h004.forEach((f, i) => { const id = i ? 'altBack' : 'altOut'; if ($(id).value.trim() && !altPt(id)) { f.text = null; f.missing.push('alternativa que esteja na base'); } });
     h += fplHtml(state.h004, 'h004');
     out.innerHTML = h + '<p class="source-line">O app não envia o plano: confira cada item e envie pelo FPL BR ou pelo SIGMA. EOBT = ETD. EET: decolagem até a vertical do destino, sem a circulação. Autonomia: na ida desde o acionamento; na volta desde o pouso na UM. O padrão da folha é da empresa: a folha oficial continua valendo.</p>';
   }
@@ -638,6 +731,7 @@
     const d = {};
     for (const id of FIELDS) d[id] = $(id).value;
     for (const id of SELECTS) d[id] = $(id).value;
+    d.sheet = state.sheet;
     try { localStorage.setItem(STORE, JSON.stringify(d)); } catch (_) {}
   }
   function saveAc() {
@@ -659,8 +753,9 @@
     if (!d) return;
     for (const id of SELECTS) if (d[id] != null && [...$(id).options].some((o) => o.value === d[id])) $(id).value = d[id];
     for (const id of FIELDS) if (d[id] != null) $(id).value = d[id];
-    // data de um voo que já passou não volta
-    if ($('depDate').value && $('depDate').value < new Date().toISOString().slice(0, 10)) $('depDate').value = '';
+    if (d.sheet) try { sheetAddPts(d.sheet); state.sheet = d.sheet; } catch (_) { state.sheet = null; }
+    // data de um voo que já passou não volta; com folha carregada ela fica, para o plano não sair com a data de hoje
+    if (!state.sheet && $('depDate').value && $('depDate').value < new Date().toISOString().slice(0, 10)) $('depDate').value = '';
   }
   function clearAll() {
     try { localStorage.removeItem(STORE); } catch (_) {}
@@ -668,6 +763,7 @@
     $('reserveMode').value = 'r30';
     $('speed').value = 'rng';
     $('levels').value = 'auto';
+    state.sheet = null;
     state.last = null;
     resetResult('Aguardando', 'warn');
     syncUi();
@@ -733,6 +829,9 @@
     $('fplOut').addEventListener('click', (ev) => { const b = ev.target.closest('.fpl-copy'); if (b) copyFpl(b); });
     let rt = null;
     for (const id of ['rtOut', 'rtBack']) $(id).addEventListener('input', () => { clearTimeout(rt); rt = setTimeout(updateRouteInfo, 200); });
+    $('sheetFile').addEventListener('change', (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) loadSheet(f); });
+    // deixa o leitor de PDF guardado para uso sem rede
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) setTimeout(() => ['pdf.min.mjs', 'pdf.worker.min.mjs'].forEach((f) => fetch('../vendor/pdfjs/' + f).catch(() => {})), 3000);
     const order = ['rtOut', 'rtBack', 'dep', 'taxi', 'deck'];
     order.forEach((id, i) => {
       $(id).addEventListener('keydown', (ev) => {

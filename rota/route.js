@@ -38,7 +38,17 @@
     }
     // Ponto dentro da área offshore da Bacia de Santos (CIRCEA 100-109)
     function inSantos(lat, lon) { return pointInPoly(lat, lon, data.santos.area); }
-    return { data, lookup, awy, inSantos, niveis: data.santos.niveis };
+    // Pontos de uma folha carregada: a coordenada da folha vale para este voo
+    function add(p) {
+      const old = byKey[norm(p.id)];
+      const campos = p.lat > -23.6 && p.lat < -21 && p.lon > -41.5 && p.lon < -39;
+      const k = old ? old.k : p.um ? 'um' : p.land && /^S[A-Z]{3}$/.test(p.id) ? 'base' : inSantos(p.lat, p.lon) ? 'santos' : 'campos';
+      const pt = { nome: p.nome, ...(k === 'um' && campos ? { bacia: 'Campos' } : {}), ...old, id: old ? old.id : p.id, lat: p.lat, lon: p.lon, k };
+      byKey[norm(p.id)] = pt;
+      if (k === 'um') byKey[norm(pt.nome || pt.id)] = pt;
+      return { pt, moved: old ? gcDist(old, p) : 0 };
+    }
+    return { data, lookup, add, awy, inSantos, niveis: data.santos.niveis };
   }
 
   function pointInPoly(lat, lon, poly) {
